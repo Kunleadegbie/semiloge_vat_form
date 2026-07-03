@@ -3,8 +3,8 @@ import pandas as pd
 from datetime import datetime
 from io import BytesIO
 import sqlite3
-from openpyxl import Workbook
-from openpyxl.drawing.image import Image as XLImage
+from pathlib import Path
+from openpyxl import load_workbook
 
 # ------------------------------------------------------------
 # PAGE CONFIG
@@ -101,124 +101,52 @@ else:
     st.info("No records yet.")
 
 # ------------------------------------------------------------
-# GENERATE EXCEL (FIRS FORMAT ONLY)
+# GENERATE EXCEL (NEW FIRS TEMPLATE FORMAT)
 # ------------------------------------------------------------
-from openpyxl.styles import Font, Alignment, Border, Side
-from openpyxl.utils import get_column_letter
-
 def generate_excel(data):
+    """Generate the official FIRS VAT Payment Template using the new Excel format."""
 
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "VAT Sales"
+    template_path = Path(__file__).parent / "VAT Payment Template - New.xlsx"
+    wb = load_workbook(template_path)
 
-    # ------------------------------------------------------------
-    # STYLES
-    # ------------------------------------------------------------
-    bold_font = Font(bold=True)
-    red_font = Font(color="FF0000", bold=True)
-    italic_font = Font(italic=True)
-    center_align = Alignment(horizontal="center")
-    
-    thin_border = Border(
-        left=Side(style='thin'),
-        right=Side(style='thin'),
-        top=Side(style='thin'),
-        bottom=Side(style='thin')
-    )
+    ws = wb["A - Sales"]
 
     # ------------------------------------------------------------
-    # LOGO
+    # CLEAR EXISTING SALES INPUT AREA IN THE TEMPLATE
     # ------------------------------------------------------------
-    try:
-        logo = XLImage("firs_logo.png")
-        logo.width = 100
-        logo.height = 50
-        ws.add_image(logo, "C2")
-    except:
-        pass
+    # New FIRS Schedule A uses B:I from row 6 as the sales table:
+    # B = Customer name, C = Customer tax ID, D = Product name,
+    # E = Product category/status, F = Product description,
+    # G/H = Place of consumption/sale codes, I = Sales amount excl. VAT.
+    start_row = 6
+    max_template_row = 9978
+
+    for row in range(start_row, max_template_row + 1):
+        for col in range(2, 10):
+            ws.cell(row=row, column=col).value = None
 
     # ------------------------------------------------------------
-    # RED NOTE
+    # WRITE VAT RECORDS INTO NEW FIRS SCHEDULE A FORMAT
     # ------------------------------------------------------------
-    ws.merge_cells("A5:F5")
-    ws["A5"] = "NOTE: FOR VAT STATUS COLUMN 0->VATABLE, 1-> ZERO RATED, 2->VAT EXEMPT"
-    ws["A5"].font = red_font
-    ws["A5"].alignment = center_align
+    for row_index, row_data in enumerate(data, start=start_row):
+        ws.cell(row=row_index, column=2).value = row_data.get("beneficiary_name", "")
+        ws.cell(row=row_index, column=3).value = row_data.get("beneficiary_tin", "")
+        ws.cell(row=row_index, column=4).value = row_data.get("item", "")
+        ws.cell(row=row_index, column=5).value = row_data.get("vat_status", 0)
+        ws.cell(row=row_index, column=6).value = row_data.get("item_description", "")
+        ws.cell(row=row_index, column=7).value = ""
+        ws.cell(row=row_index, column=8).value = ""
+        ws.cell(row=row_index, column=9).value = row_data.get("item_cost", 0)
 
-    # ------------------------------------------------------------
-    # SLOGAN
-    # ------------------------------------------------------------
-    ws.merge_cells("A6:F6")
-    ws["A6"] = "...It pays to pay your tax"
-    ws["A6"].font = italic_font
-    ws["A6"].alignment = center_align
+    # Force Excel to recalculate the workbook formulas when opened.
+    wb.calculation.fullCalcOnLoad = True
+    wb.calculation.forceFullCalc = True
 
-    # ------------------------------------------------------------
-    # TITLE
-    # ------------------------------------------------------------
-    ws.merge_cells("A7:F7")
-    ws["A7"] = "FIRS VAT SALE SCHEDULE"
-    ws["A7"].font = Font(bold=True, size=16)
-    ws["A7"].alignment = center_align
-
-    # Add border around title
-    for col in range(1, 7):
-        ws.cell(row=7, column=col).border = thin_border
-
-    # ------------------------------------------------------------
-    # TABLE HEADERS
-    # ------------------------------------------------------------
-    start_row = 8
-
-    headers = [
-        "beneficiary_name",
-        "beneficiary_tin",
-        "item",
-        "item_cost",
-        "item_description",
-        "vat_status"
-    ]
-
-    for col, header in enumerate(headers, start=1):
-        cell = ws.cell(row=start_row, column=col)
-        cell.value = header
-        cell.font = bold_font
-        cell.border = thin_border
-        cell.alignment = center_align
-
-    # ------------------------------------------------------------
-    # DATA ROWS
-    # ------------------------------------------------------------
-    for i, row_data in enumerate(data, start=start_row + 1):
-        for j, key in enumerate(headers, start=1):
-            cell = ws.cell(row=i, column=j)
-            cell.value = row_data[key]
-            cell.border = thin_border
-
-    # ------------------------------------------------------------
-    # AUTO COLUMN WIDTH
-    # ------------------------------------------------------------
-    for col in ws.columns:
-        max_length = 0
-        col_letter = get_column_letter(col[0].column)
-
-        for cell in col:
-            try:
-                if cell.value:
-                    max_length = max(max_length, len(str(cell.value)))
-            except:
-                pass
-
-        ws.column_dimensions[col_letter].width = max_length + 2
-
-    # ------------------------------------------------------------
-    # SAVE FILE
-    # ------------------------------------------------------------
     buffer = BytesIO()
     wb.save(buffer)
     buffer.seek(0)
     return buffer
+
 # ------------------------------------------------------------
 # DOWNLOAD BUTTON
 # ------------------------------------------------------------
